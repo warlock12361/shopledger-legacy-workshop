@@ -39,7 +39,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      NODE_PATH: ${{ runner.temp }}/shopledger-browser/node_modules
       SHOPLEDGER_BROWSERS: chromium,firefox,webkit
     steps:
       - uses: actions/checkout@v6
@@ -53,5 +52,5 @@ jobs:
       - name: Install test browsers
         run: |
           npm install --prefix "$RUNNER_TEMP/shopledger-browser" --no-package-lock --no-audit --no-fund playwright-core@1.65.1
-          node "$NODE_PATH/playwright-core/cli.js" install --with-deps chromium firefox webkit
-      - run: node qa/responsive.cjs
+          node "$RUNNER_TEMP/shopledger-browser/node_modules/playwright-core/cli.js" install --with-deps chromium firefox webkit
+      - run: NODE_PATH="$RUNNER_TEMP/shopledger-browser/node_modules" node qa/responsive.cjs
