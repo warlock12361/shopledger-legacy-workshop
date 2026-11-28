@@ -57,9 +57,11 @@
             </div>
             <a class="bill-shortcut" href="#current-bill">Go to bill ↓</a>
             <div class="search-box">
-              <input type="text" id="pos-search" placeholder="Search item, SKU, or HSN...">
+              <input type="search" id="pos-search" aria-label="Search products" placeholder="Search item, SKU, or HSN...">
             </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="refresh-stock">Refresh stock</button>
           </div>
+          <div class="field-hint stock-status" id="stock-status" role="status"></div>
 
           <div class="category-pills" id="pos-categories">
             <button type="button" class="cat-pill active" data-cat="all">All Items</button>
@@ -88,10 +90,7 @@
         <!-- Right: Billing Drawer -->
         <aside class="panel pos-drawer" id="current-bill" tabindex="-1">
           <div class="panel-header">
-            <div>
-              <h2 class="panel-title">Current bill</h2>
-              <p class="panel-desc">Configure customer, promo code, and payment mode</p>
-            </div>
+            <h2 class="panel-title">Current bill</h2>
             <button type="button" class="btn btn-ghost btn-sm" id="clear-cart">Clear</button>
           </div>
 
@@ -103,7 +102,7 @@
             </div>
 
             <div class="form-group">
-              <label for="customer-select">Customer Account (Khata Directory)</label>
+              <label for="customer-select">Customer account</label>
               <select id="customer-select">
                 <option value="">-- Walk-in / Custom Name --</option>
               </select>
@@ -124,10 +123,10 @@
                 </select>
               </div>
               <div class="form-group">
-                <label for="order-status">Fulfillment Status</label>
+                <label for="order-status">Fulfillment</label>
                 <select id="order-status">
-                  <option value="completed">Completed (Immediate)</option>
-                  <option value="pending">Pending Dispatch</option>
+                  <option value="completed">Complete now</option>
+                  <option value="pending">Pending dispatch</option>
                 </select>
               </div>
             </div>
@@ -138,12 +137,12 @@
                 <input id="coupon" type="text" placeholder="e.g. SAVE10, FLAT50">
               </div>
               <div class="promo-chips" id="promo-chips">
-                <span class="promo-chip" data-code="SAVE10" title="10% off above ₹500 (max ₹150)">SAVE10</span>
-                <span class="promo-chip" data-code="FLAT50" title="Flat ₹50 off above ₹300">FLAT50</span>
-                <span class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</span>
-                <span class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</span>
+                <button type="button" class="promo-chip" data-code="SAVE10" title="10% off above ₹500 (max ₹150)">SAVE10</button>
+                <button type="button" class="promo-chip" data-code="FLAT50" title="Flat ₹50 off above ₹300">FLAT50</button>
+                <button type="button" class="promo-chip" data-code="WELCOME" title="5% off welcome promo">WELCOME</button>
+                <button type="button" class="promo-chip" data-code="WHOLESALE15" title="15% off above ₹2000 (max ₹400)">WHOLESALE15</button>
               </div>
-              <div id="coupon-feedback" class="field-hint"></div>
+              <div id="coupon-feedback" class="field-hint" role="status"></div>
             </div>
 
             <div class="cart-preview-box">
@@ -167,11 +166,13 @@
               </div>
             </div>
 
+            <div id="pricing-status" class="field-hint" role="status"></div>
+            <button id="refresh-pricing" type="button" class="btn btn-ghost btn-sm" hidden>Refresh total</button>
             <button id="place" type="button" class="btn btn-primary btn-block">
-              Place Order &amp; Commit Stock
+              Place order
             </button>
 
-            <div id="msg"></div>
+            <div id="msg" role="status"></div>
           </div>
         </aside>
       </div>

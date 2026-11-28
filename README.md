@@ -6,6 +6,18 @@ ShopLedger runs a wholesale and retail counter with GST billing, physical stock,
 
 Use Node.js 22 or newer. Run `npm install`, then `npm start`, and open http://localhost:3000. Placing orders and recording payments in this instance update the tracked shop database.
 
+## Demo the counter
+
+1. Open **New order** and search for `DRY-001`. The seed has one sellable jar. Set quantity to two to see the shortage, then use **Current bill** to reduce it to one.
+2. Clear the bill, then open **Order History**. View the printable invoice for **#1002** and confirm ₹963.90 total and ₹45.90 GST.
+3. Open **Inventory & GST Audit**. All eight seeded invoices reconcile. The catalog and audit distinguish physical, reserved, and sellable units.
+
+This demo can be completed without writing to the seed. For a full sale, cancellation, and Khata settlement with disposable data, run the browser workflow below.
+
+The total updates before checkout becomes available. When another sale consumes stock, the cashier can refresh availability and repair the current bill. **Retry checkout** recovers an interrupted sale using the original checkout ID, including after a tab reload. The server records the checkout ID with the order and replaces the JSON database in one save.
+
+![ShopLedger showing a stock shortage in the current bill](docs/checkout-preview.png)
+
 ## Review the fixes
 
 | Ticket | What to inspect | Expected result |
@@ -29,6 +41,8 @@ $env:NODE_PATH = Join-Path $qaTools 'node_modules'
 node qa/browser.cjs
 ```
 
-The browser suite completes a discounted credit sale, checks its invoice, cancels it, and records a settlement in a disposable shop at 1440px and 390px widths.
+The browser suite completes a discounted credit sale, checks its invoice, cancels it, and records a settlement in a disposable shop at 1440px and 390px widths. It also simulates a lost pricing response, a lost checkout response, and a competing sale.
+
+The workshop app runs on the local machine with one Node.js process and a JSON database.
 
 ![ShopLedger architecture and order flow](docs/architecture.svg)

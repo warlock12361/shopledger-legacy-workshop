@@ -859,3 +859,14 @@ body { background:var(--paper); color:var(--ink); font-variant-numeric:tabular-n
   .pos-layout .search-box input { width:100%; }
   #current-bill { scroll-margin-top:16px; }
 }
+
+.bill-line { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px 12px; }
+.bill-line input { width:5em; padding:5px; }
+.bill-line button { background:none; border:0; color:var(--green); text-decoration:underline; cursor:pointer; }
+.bill-line small { grid-column:1/-1; color:#8a3020; }
+#products small { display:block; }
+#place:disabled { opacity:.55; cursor:not-allowed; }
+.stock-status:not(:empty) { margin:10px 20px; }
+.stock-status:empty,.bill-line small:empty,#refresh-pricing[hidden] { display:none; }
+.pos-drawer .form-group { margin-bottom:10px; }
+.pos-drawer .cart-totals { margin-top:0; padding-top:0; border-top:0; }

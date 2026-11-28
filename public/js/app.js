@@ -6,19 +6,22 @@ var customersList = [];
 function get(url, cb) {
   var x = new XMLHttpRequest();
   x.open('GET', url);
+  x.timeout = 10000;
   x.onload = function () {
+    var parsed = null;
     try {
-      cb(JSON.parse(x.responseText), x.status);
-    } catch (e) {
-      cb(null, x.status);
-    }
+      parsed = JSON.parse(x.responseText);
+    } catch (e) { /* A non-JSON response is handled as unavailable. */ }
+    cb(x.status === 200 ? parsed : null, x.status);
   };
+  x.onerror = x.ontimeout = function () { cb(null, 0); };
   x.send();
 }
 
 function post(url, data, cb) {
   var x = new XMLHttpRequest();
   x.open('POST', url);
+  x.timeout = 10000;
   x.setRequestHeader('Content-Type', 'application/json');
   x.onload = function () {
     var parsed = {};
@@ -29,12 +32,19 @@ function post(url, data, cb) {
     }
     cb(x.status, parsed);
   };
+  x.onerror = x.ontimeout = function () { cb(0, {error: 'Connection lost. Check the result before retrying.'}); };
   x.send(JSON.stringify(data));
 }
 
 function fmtMoney(n) {
   var val = Number(n || 0);
   return '₹' + val.toFixed(2);
+}
+
+function escapeHtml(value) {
+  return String(value == null ? '' : value).replace(/[&<>"']/g, function (char) {
+    return {'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char];
+  });
 }
 
 function loadDashboardSummary() {
@@ -112,10 +122,10 @@ function renderCatalogTable() {
       '<td class="r">' + stockBadge + reservedNote + '</td>' +
       '<td class="c">' +
       '<div class="qty-stepper">' +
-      '<button type="button" class="qty-btn" onclick="stepQty(' + p.id + ', -1)">-</button>' +
-      '<input type="number" min="0" value="' + curQty + '" id="qty-' + p.id + '" onchange="onQtyInput(' + p.id + ', this.value)">' +
-      '<button type="button" class="qty-btn" onclick="stepQty(' + p.id + ', 1)">+</button>' +
-      '</div>' +
+      '<button type="button" class="qty-btn" aria-label="Decrease ' + escapeHtml(p.name) + '" onclick="stepQty(' + p.id + ', -1)">-</button>' +
+      '<input type="number" min="0" aria-label="Catalog quantity for ' + escapeHtml(p.name) + '" aria-describedby="remaining-' + p.id + '" value="' + curQty + '" id="qty-' + p.id + '" onchange="onQtyInput(' + p.id + ', this.value)">' +
+      '<button type="button" class="qty-btn" aria-label="Increase ' + escapeHtml(p.name) + '" onclick="stepQty(' + p.id + ', 1)">+</button>' +
+      '</div><small id="remaining-' + p.id + '"></small>' +
       '</td>' +
       '</tr>';
   }
@@ -125,6 +135,7 @@ function renderCatalogTable() {
   }
 
   document.querySelector('#products tbody').innerHTML = html;
+  syncStock();
 }
 
 window.stepQty = function (productId, delta) {
@@ -137,9 +148,11 @@ window.stepQty = function (productId, delta) {
 };
 
 window.onQtyInput = function (productId, rawVal) {
-  var val = parseInt(rawVal, 10);
-  if (isNaN(val) || val < 0) val = 0;
+  var val = Number(rawVal);
+  if (!Number.isSafeInteger(val) || val < 0) val = cartQuantities[productId] || 0;
   cartQuantities[productId] = val;
+  var input = document.getElementById('qty-' + productId);
+  if (input) input.value = val;
   updateCartPreview();
 };
 
@@ -152,6 +165,7 @@ function getSelectedCartItems() {
       items.push({
         id: p.id,
         name: p.name,
+        sellable: p.sellable,
         price: p.price,
         qty: q
       });
@@ -160,48 +174,153 @@ function getSelectedCartItems() {
   return items;
 }
 
+var submitting = false;
+var checkoutAttempt = null;
+var stockVersion = 0;
+var stockReady = false;
+var previewVersion = 0;
+var pricingReady = false;
+var checkoutSessionKey = 'shopledger.pendingCheckout';
+
+function saveCheckoutAttempt(attempt) {
+  checkoutAttempt = attempt;
+  try {
+    if (attempt) sessionStorage.setItem(checkoutSessionKey, JSON.stringify(attempt));
+    else sessionStorage.removeItem(checkoutSessionKey);
+  } catch (e) { /* The active page can still retry when browser storage is disabled. */ }
+}
+
+function syncStock() {
+  var shortage = false;
+  allProducts.forEach(function (p) {
+    var qty = cartQuantities[p.id] || 0;
+    var remaining = p.sellable - qty;
+    var note = document.getElementById('remaining-' + p.id);
+    if (note) note.textContent = qty ? (remaining < 0 ? 'Short by ' + -remaining : remaining + ' left after sale') : '';
+    if (remaining < 0) shortage = true;
+  });
+  var locked = Boolean(checkoutAttempt);
+  var cartHasItems = getSelectedCartItems().length > 0;
+  document.querySelectorAll(
+    '#products .qty-stepper button, #products .qty-stepper input, ' +
+    '#current-bill input, #current-bill select, .bill-line button, #promo-chips button, #clear-cart'
+  ).forEach(function (control) { control.disabled = locked; });
+  var place = document.getElementById('place');
+  place.disabled = submitting || (!locked && (!stockReady || shortage || (cartHasItems && !pricingReady)));
+  place.textContent = submitting ? 'Confirming order…' : locked ? 'Retry checkout' : 'Place order';
+}
+
+function createBillLine(item) {
+  var row = document.createElement('div');
+  row.className = 'cart-mini-item bill-line';
+  row.dataset.productId = item.id;
+  var name = document.createElement('strong');
+  name.textContent = item.name;
+  var total = document.createElement('span');
+  total.textContent = fmtMoney(item.price * item.qty);
+  var label = document.createElement('label');
+  label.textContent = 'Qty ';
+  var input = document.createElement('input');
+  input.type = 'number';
+  input.min = 0;
+  input.setAttribute('aria-label', 'Bill quantity for ' + item.name);
+  input.onchange = function () { window.onQtyInput(item.id, input.value); };
+  input.onkeydown = function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      window.onQtyInput(item.id, input.value);
+    }
+  };
+  label.appendChild(input);
+  var remove = document.createElement('button');
+  remove.type = 'button';
+  remove.textContent = 'Remove';
+  remove.setAttribute('aria-label', 'Remove ' + item.name);
+  remove.onclick = function () { window.onQtyInput(item.id, 0); };
+  var warning = document.createElement('small');
+  row.append(name, total, label, remove, warning);
+  return row;
+}
+
+function renderBillItems(list, items) {
+  var activeRow = document.activeElement && document.activeElement.closest('.bill-line');
+  var rows = new Map(Array.from(list.children, function (row) {
+    return [row.dataset.productId, row];
+  }));
+  list.className = items.length ? '' : 'cart-items-empty';
+  if (rows.size === 0) list.textContent = '';
+  items.forEach(function (item) {
+    var key = String(item.id);
+    var row = rows.get(key);
+    if (!row) {
+      row = createBillLine(item);
+      list.appendChild(row);
+    }
+    rows.delete(key);
+    row.querySelector('strong').textContent = item.name;
+    row.querySelector('span').textContent = fmtMoney(item.price * item.qty);
+    var quantity = row.querySelector('input');
+    if (quantity.value !== String(item.qty)) quantity.value = item.qty;
+    row.querySelector('small').textContent = item.qty > item.sellable
+      ? 'Only ' + item.sellable + ' available. Reduce the quantity to check out.'
+      : '';
+  });
+  rows.forEach(function (row) { row.remove(); });
+  if (!items.length) list.textContent = 'Choose a quantity in the product register to start a bill.';
+  if (activeRow && !activeRow.isConnected) {
+    var next = list.querySelector('input') || document.getElementById('pos-search');
+    next.focus();
+  }
+}
+
+function setTotals(totals, placeholder) {
+  ['subtotal', 'discount', 'tax', 'total'].forEach(function (key) {
+    document.getElementById('preview-' + key).textContent = totals
+      ? (key === 'discount' ? '-' : '') + fmtMoney(totals[key]) : placeholder;
+  });
+}
+
 function updateCartPreview() {
+  var version = ++previewVersion;
+  pricingReady = false;
   var items = getSelectedCartItems();
   var countEl = document.getElementById('cart-count');
   var listEl = document.getElementById('cart-items-list');
   var feedbackEl = document.getElementById('coupon-feedback');
+  var pricingStatus = document.getElementById('pricing-status');
+  var refresh = document.getElementById('refresh-pricing');
   var couponCode = document.getElementById('coupon').value;
 
   var totalUnits = 0;
   for (var i = 0; i < items.length; i++) {
     totalUnits += items[i].qty;
   }
-  countEl.textContent = items.length + ' SKUs, ' + totalUnits + ' units';
+  countEl.textContent = totalUnits + (totalUnits === 1 ? ' unit' : ' units');
+  renderBillItems(listEl, items);
+  syncStock();
+  feedbackEl.textContent = '';
+  pricingStatus.textContent = '';
+  refresh.hidden = true;
 
   if (!items.length) {
-    listEl.className = 'cart-items-empty';
-    listEl.innerHTML = 'No items selected yet. Adjust quantities in the catalog table.';
-    document.getElementById('preview-subtotal').textContent = '₹0.00';
-    document.getElementById('preview-discount').textContent = '-₹0.00';
-    document.getElementById('preview-tax').textContent = '₹0.00';
-    document.getElementById('preview-total').textContent = '₹0.00';
-    feedbackEl.textContent = '';
+    setTotals(null, '₹0.00');
     return;
   }
 
-  var miniHtml = '';
-  for (var j = 0; j < items.length; j++) {
-    var it = items[j];
-    miniHtml += '<div class="cart-mini-item">' +
-      '<span>' + it.name + ' &times; ' + it.qty + '</span>' +
-      '<strong>' + fmtMoney(it.price * it.qty) + '</strong>' +
-      '</div>';
-  }
-  listEl.className = '';
-  listEl.innerHTML = miniHtml;
-
-  post('/api/pricing/preview', { items: items, coupon: couponCode }, function (status, res) {
-    if (!res || !res.totals) return;
+  setTotals(null, '—');
+  pricingStatus.textContent = 'Calculating total…';
+  post('/api/pricing/preview', { items: saleItems(items), coupon: couponCode }, function (status, res) {
+    if (version !== previewVersion) return;
+    if (status !== 200 || !res || !res.totals || !res.couponStatus) {
+      pricingStatus.textContent = 'Could not calculate the total. Refresh to try again.';
+      refresh.hidden = false;
+      return;
+    }
     var t = res.totals;
-    document.getElementById('preview-subtotal').textContent = fmtMoney(t.subtotal);
-    document.getElementById('preview-discount').textContent = '-' + fmtMoney(t.discount);
-    document.getElementById('preview-tax').textContent = fmtMoney(t.tax);
-    document.getElementById('preview-total').textContent = fmtMoney(t.total);
+    pricingReady = res.couponStatus.valid;
+    pricingStatus.textContent = '';
+    if (pricingReady) setTotals(t);
+    syncStock();
 
     if (couponCode && res.couponStatus) {
       if (res.couponStatus.valid) {
@@ -218,11 +337,26 @@ function updateCartPreview() {
 }
 
 function loadProducts() {
+  var version = ++stockVersion;
+  var status = document.getElementById('stock-status');
+  var refresh = document.getElementById('refresh-stock');
+  stockReady = false;
+  refresh.disabled = true;
+  status.textContent = 'Checking stock…';
+  syncStock();
   get('/api/products', function (data) {
-    if (!data) return;
+    if (version !== stockVersion) return;
+    refresh.disabled = false;
+    if (!Array.isArray(data)) {
+      status.textContent = 'Stock unavailable. Refresh stock before checking out.';
+      return;
+    }
+    stockReady = true;
+    status.textContent = '';
     allProducts = data;
     renderCatalogTable();
     renderInventoryAuditTable();
+    updateCartPreview();
   });
 }
 
@@ -243,8 +377,13 @@ function loadCustomersDropdown() {
       settleOpts += '<option value="' + c.id + '">' + c.name + ' (Due: ' + fmtMoney(c.balance) + ')</option>';
     }
 
+    var posValue = checkoutAttempt ? String(checkoutAttempt.customerId || '') : posSelect.value;
+    var settleValue = settleSelect.value;
     posSelect.innerHTML = posOpts;
     settleSelect.innerHTML = settleOpts;
+    if (customersList.some(function (c) { return String(c.id) === posValue; })) posSelect.value = posValue;
+    if (customersList.some(function (c) { return String(c.id) === settleValue; })) settleSelect.value = settleValue;
+    posSelect.onchange();
 
     renderKhataTable(data.customers, data.settlements || []);
   });
@@ -278,15 +417,15 @@ function loadOrders() {
       html += '<tr>' +
         '<td><strong>#' + o.id + '</strong></td>' +
         '<td>' + o.date + '</td>' +
-        '<td><strong>' + (o.customer || 'Walk-in') + '</strong></td>' +
+        '<td><strong>' + escapeHtml(o.customer || 'Walk-in') + '</strong></td>' +
         '<td style="max-width:260px;font-size:12px;color:#475569">' + itemSummary + '</td>' +
-        '<td><span class="sku-code">' + (o.paymentMode || 'cash').toUpperCase() + '</span></td>' +
+        '<td><span class="sku-code">' + escapeHtml(String(o.paymentMode || 'cash').toUpperCase()) + '</span></td>' +
         '<td>' + (o.coupon ? '<span class="gst-badge">' + o.coupon + '</span>' : '<span style="color:#94a3b8">-</span>') + '</td>' +
         '<td class="r">' + fmtMoney(o.subtotal) + '</td>' +
         '<td class="r" style="color:#15803d">' + (o.discount ? '-' + fmtMoney(o.discount) : '₹0.00') + '</td>' +
         '<td class="r">' + fmtMoney(o.tax) + '</td>' +
         '<td class="r"><strong>' + fmtMoney(o.total) + '</strong></td>' +
-        '<td><span class="status-pill ' + st + '">' + st + '</span></td>' +
+        '<td><span class="status-pill ' + escapeHtml(st) + '">' + escapeHtml(st) + '</span></td>' +
         '<td class="r" style="white-space:nowrap">' +
         '<a class="btn-link" href="/orders/' + o.id + '/invoice" target="_blank">Invoice &nearr;</a>' +
         cancelBtn +
@@ -303,11 +442,12 @@ function loadOrders() {
 }
 
 window.cancelOrder = function (orderId) {
+  if (!window.confirm('Cancel order #' + orderId + ' and return its items to stock?')) return;
   var msgEl = document.getElementById('orders-action-msg');
   post('/api/orders/' + orderId + '/cancel', { reason: 'Cancelled from Order Register' }, function (status, res) {
     if (status === 200) {
       msgEl.className = 'ok';
-      msgEl.textContent = 'Order #' + orderId + ' has been marked as cancelled and inventory release was triggered.';
+      msgEl.textContent = 'Order #' + orderId + ' cancelled. Items returned to stock.';
       loadOrders();
       loadProducts();
       loadCustomersDropdown();
@@ -343,7 +483,7 @@ function renderKhataTable(customers, settlements) {
     var s = settlements[j];
     feedHtml += '<div class="settlement-card">' +
       '<div class="settlement-card-top"><span>' + s.customerName + '</span><span style="color:#15803d">+' + fmtMoney(s.amount) + '</span></div>' +
-      '<div class="settlement-card-sub">' + s.date + ' · ' + String(s.mode).toUpperCase() + ' · ' + (s.note || '') + '</div>' +
+      '<div class="settlement-card-sub">' + s.date + ' · ' + escapeHtml(String(s.mode).toUpperCase()) + ' · ' + escapeHtml(s.note) + '</div>' +
       '</div>';
   }
   document.getElementById('settlements-list').innerHTML = feedHtml || '<div class="prod-cat">No settlements logged yet.</div>';
@@ -409,7 +549,7 @@ function loadGstReconciliation() {
       html += '<tr>' +
         '<td><a class="btn-link" href="/orders/' + r.orderId + '/invoice" target="_blank">#' + r.orderId + ' &nearr;</a></td>' +
         '<td>' + r.date + '</td>' +
-        '<td>' + r.customer + '</td>' +
+        '<td>' + escapeHtml(r.customer) + '</td>' +
         '<td>' + (r.coupon ? '<span class="gst-badge">' + r.coupon + '</span>' : '-') + '</td>' +
         '<td class="r">' + fmtMoney(r.ledgerSubtotal) + '</td>' +
         '<td class="r">-' + fmtMoney(r.ledgerDiscount) + '</td>' +
@@ -486,51 +626,100 @@ document.getElementById('customer-select').onchange = function () {
   }
 };
 
-document.getElementById('clear-cart').onclick = function () {
+function clearBill() {
   cartQuantities = {};
   document.getElementById('coupon').value = '';
   document.getElementById('customer').value = '';
   document.getElementById('customer-select').value = '';
+  document.getElementById('payment-mode').value = 'cash';
+  document.getElementById('order-status').value = 'completed';
   document.getElementById('walkin-name-group').style.display = '';
-  document.getElementById('msg').className = '';
-  document.getElementById('msg').innerHTML = '';
   renderCatalogTable();
   updateCartPreview();
+}
+
+document.getElementById('clear-cart').onclick = function () {
+  if (checkoutAttempt) return;
+  document.getElementById('msg').className = '';
+  document.getElementById('msg').textContent = '';
+  clearBill();
 };
 
-document.getElementById('place').onclick = function () {
-  var items = getSelectedCartItems();
-  var msg = document.getElementById('msg');
-  if (!items.length) {
-    msg.className = 'err';
-    msg.innerHTML = 'Pick at least one item from the catalog';
-    return;
-  }
+document.getElementById('refresh-pricing').onclick = updateCartPreview;
+document.getElementById('refresh-stock').onclick = loadProducts;
 
+function saleItems(items) {
+  return items.map(function (item) { return {id: item.id, qty: item.qty}; });
+}
+
+function showUnconfirmedOrder() {
+  var msg = document.getElementById('msg');
+  msg.className = 'err';
+  msg.textContent = 'Order result is unconfirmed. Retry to finish the sale or recover the existing order.';
+}
+
+function newCheckoutId() {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  var bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  var hex = Array.from(bytes, function (byte) { return byte.toString(16).padStart(2, '0'); }).join('');
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+function checkoutPayload(items) {
   var selectedCustId = document.getElementById('customer-select').value;
-  var payload = {
-    items: items,
+  return {
+    checkoutId: newCheckoutId(),
+    items: saleItems(items),
     customerId: selectedCustId ? Number(selectedCustId) : null,
     customer: document.getElementById('customer').value,
     paymentMode: document.getElementById('payment-mode').value,
     status: document.getElementById('order-status').value,
     coupon: document.getElementById('coupon').value
   };
+}
 
-  post('/api/orders', payload, function (status, res) {
-    if (status === 201) {
-      cartQuantities = {};
+document.getElementById('place').onclick = function () {
+  if (this.disabled || submitting) return;
+  var msg = document.getElementById('msg');
+  if (!checkoutAttempt) {
+    var items = getSelectedCartItems();
+    if (!items.length) {
+      msg.className = 'err';
+      msg.textContent = 'Pick at least one item from the catalog';
+      return;
+    }
+    saveCheckoutAttempt(checkoutPayload(items));
+  }
+  submitting = true;
+  msg.className = '';
+  msg.textContent = '';
+  syncStock();
+  post('/api/orders', checkoutAttempt, function (status, res) {
+    submitting = false;
+    var confirmed = status === 201 && res && Number.isSafeInteger(res.id);
+    if (confirmed) {
+      saveCheckoutAttempt(null);
+      clearBill();
       msg.className = 'ok';
-      msg.innerHTML = '<strong>Order #' + res.id + ' placed!</strong> Ledger Total: ' + fmtMoney(res.total) +
+      var outcome = res.status === 'cancelled' ? ' is already cancelled.' : ' placed!';
+      msg.innerHTML = '<strong>Order #' + res.id + outcome + '</strong> Ledger Total: ' + fmtMoney(res.total) +
         ' &middot; <a href="/orders/' + res.id + '/invoice" target="_blank">Open GST Invoice &nearr;</a>';
       loadProducts();
-      updateCartPreview();
       loadDashboardSummary();
       loadCustomersDropdown();
-    } else {
-      msg.className = 'err';
-      msg.innerHTML = (res && res.error) ? res.error : 'Order failed';
+      return;
     }
+    if (status === 400 || status === 409) {
+      saveCheckoutAttempt(null);
+      msg.className = 'err';
+      msg.textContent = (res && res.error) ? res.error : 'Order failed';
+      if (status === 409) loadProducts();
+    } else {
+      showUnconfirmedOrder();
+    }
+    syncStock();
   });
 };
 
@@ -572,7 +761,24 @@ document.getElementById('btn-record-settlement').onclick = function () {
   });
 };
 
+function restoreCheckoutAttempt() {
+  var stored;
+  try {
+    stored = JSON.parse(sessionStorage.getItem(checkoutSessionKey));
+  } catch (e) { return; }
+  if (!stored || !Array.isArray(stored.items) || typeof stored.checkoutId !== 'string') return;
+  checkoutAttempt = stored;
+  stored.items.forEach(function (item) { cartQuantities[item.id] = item.qty; });
+  document.getElementById('customer').value = stored.customer;
+  document.getElementById('payment-mode').value = stored.paymentMode;
+  document.getElementById('order-status').value = stored.status;
+  document.getElementById('coupon').value = stored.coupon;
+  showUnconfirmedOrder();
+  syncStock();
+}
+
 // Initial boot
+restoreCheckoutAttempt();
 loadProducts();
 loadCustomersDropdown();
 loadDashboardSummary();

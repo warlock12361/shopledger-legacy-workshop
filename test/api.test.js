@@ -62,6 +62,8 @@ for(const mode of ['cash','upi','khata']) {
 for(const [name,body,status] of [
   ['empty',{},400],['unknown SKU',{items:[{id:99,qty:1}]},400],
   ['oversell',{items:[{id:1,qty:9}]},409],['duplicate lines oversell',{items:[{id:1,qty:5},{id:1,qty:4}]},409],
+  ['non-text payment mode',{...cart,paymentMode:{}},400],['non-text coupon',{...cart,coupon:{}},400],
+  ['cancelled at creation',{...cart,status:'cancelled'},400],
   ['missing account',{...cart,paymentMode:'khata'},400],['unknown account',{...cart,paymentMode:'khata',customerId:88},409],
   ['credit limit',{items:[{id:1,qty:2}],paymentMode:'khata',customerId:1},409]
 ]) test(name+' leaves ledger and inventory intact',async () => {
@@ -91,4 +93,64 @@ for (const qty of [0,-1,1.5]) test('checkout rejects invalid quantity '+qty,asyn
   const before=shop.snapshot();
   await request('/api/orders',400,{items:[{id:1,qty}]});
   assert.deepEqual(shop.snapshot(),before);
+});
+
+const checkoutId = '710d8b58-0822-4ae2-96e6-2aa4da43d172';
+
+test('concurrent Khata checkout replays commit one order, stock deduction and debit', async () => {
+  const sale = {...cart, checkoutId, customerId: 1, paymentMode: 'khata'};
+  const [order, replay] = await Promise.all([
+    request('/api/orders', 201, sale),
+    request('/api/orders', 201, sale)
+  ]);
+  assert.deepEqual(replay, order);
+  assert.deepEqual(await request('/api/orders', 200), [order]);
+  assert.equal(order.checkoutId, undefined);
+  const db = shop.snapshot();
+  assert.equal(db.products[0].stock, 9);
+  assert.equal(db.customers[0].totalBilled, 625);
+  assert.deepEqual(db.auditLog.map(entry => entry.action), ['ORDER_CREATED']);
+});
+
+test('successful checkout can be replayed after the last available units are sold', async () => {
+  const sale = {items: [{id: 1, qty: 8}], checkoutId, coupon: '  save10  '};
+  const order = await request('/api/orders', 201, sale);
+  const afterSale = shop.snapshot();
+  const replay = await request('/api/orders', 201, {
+    items: [{id: '1', qty: '8'}], checkoutId: checkoutId.toUpperCase(), coupon: 'SAVE10'
+  });
+  assert.deepEqual(replay, order);
+  assert.equal(afterSale.products[0].stock, 2);
+  assert.deepEqual(shop.snapshot(), afterSale);
+});
+
+test('a checkout ID for an existing sale rejects changed inputs', async () => {
+  await request('/api/orders', 201, {...cart, checkoutId});
+  const afterSale = shop.snapshot();
+  const changes = [
+    {items: [{id: 1, qty: 2}]}, {coupon: 'SAVE10'}, {customer: 'Another customer'},
+    {customerId: 1}, {paymentMode: 'upi'}, {status: 'pending'}
+  ];
+  for (const change of changes) {
+    await request('/api/orders', 409, {...cart, checkoutId, ...change});
+  }
+  assert.deepEqual(shop.snapshot(), afterSale);
+});
+
+test('malformed checkout IDs and rejected orders do not consume stock or an ID', async () => {
+  const before = shop.snapshot();
+  await request('/api/orders', 400, {...cart, checkoutId: 'not-an-id'});
+  await request('/api/orders', 409, {items: [{id: 1, qty: 9}], checkoutId});
+  assert.deepEqual(shop.snapshot(), before);
+  await request('/api/orders', 201, {...cart, checkoutId});
+});
+
+test('retrying a checkout after cancellation returns the same cancelled order', async () => {
+  const sale = {...cart, checkoutId};
+  const order = await request('/api/orders', 201, sale);
+  const cancelled = await request('/api/orders/' + order.id + '/cancel', 200, {});
+  const afterCancellation = shop.snapshot();
+  assert.deepEqual(await request('/api/orders', 201, sale), cancelled);
+  assert.equal(cancelled.status, 'cancelled');
+  assert.deepEqual(shop.snapshot(), afterCancellation);
 });

@@ -2,6 +2,61 @@ const assert = require('node:assert/strict');
 const { chromium } = require('playwright-core');
 const {start} = require('./fixture');
 
+async function verifyInterruptedCheckout(browser, shop) {
+  shop.reset();
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const pricingUrl = '**/api/pricing/preview';
+    await page.route(pricingUrl, route => route.abort(), {times:1});
+    await page.goto(shop.url);
+    await page.getByRole('button', {name:'Increase QA Rice'}).click();
+    const place = page.locator('#place');
+    await page.getByRole('button', {name:'Refresh total'}).waitFor();
+    assert.ok(await place.isDisabled());
+    assert.equal(await page.locator('#preview-total').innerText(), '—');
+    await page.getByRole('button', {name:'Refresh total'}).click();
+    await page.waitForFunction(() => !document.getElementById('place').disabled);
+    assert.ok(await page.getByRole('button', {name:'Refresh total'}).isHidden());
+
+    // The server records the first sale, but the browser never receives its response.
+    await page.route('**/api/orders', async route => {
+      const response = await route.fetch();
+      assert.equal(response.status(), 201);
+      await route.abort();
+    }, {times:1});
+    await place.click();
+    await page.getByRole('button', {name:'Retry checkout'}).waitFor();
+    assert.equal(shop.snapshot().orders.length, 1);
+    assert.ok(await page.locator('#qty-1').isDisabled());
+    await page.reload();
+    await page.getByRole('button', {name:'Retry checkout'}).click();
+    await page.locator('#msg.ok a').waitFor();
+    assert.equal(shop.snapshot().orders.length, 1);
+    assert.equal(shop.snapshot().products[0].stock, 9);
+
+    // A second terminal consumes the rest of the sellable stock before checkout.
+    await page.waitForFunction(() => document.querySelector('#products .stock-pill')?.textContent.includes('7 Available'));
+    await page.getByRole('button', {name:'Increase QA Rice'}).click();
+    const competingSale = await context.request.post(shop.url + '/api/orders', {
+      data:{items:[{id:1,qty:7}]}
+    });
+    assert.equal(competingSale.status(), 201);
+    await page.route('**/api/products', route => route.abort(), {times:1});
+    await place.click();
+    await page.getByText('Stock unavailable. Refresh stock before checking out.').waitFor();
+    assert.ok(await place.isDisabled());
+    await page.getByRole('button', {name:'Refresh stock'}).click();
+    await page.locator('#cart-items-list small').getByText(/Only 0 available/).waitFor();
+    assert.equal(await page.locator('#qty-1').inputValue(), '1');
+    assert.ok(await place.isDisabled());
+    assert.equal(shop.snapshot().orders.length, 2);
+    console.log('Preview recovery, checkout recovery after reload, and competing stock changes passed');
+  } finally {
+    await context.close();
+  }
+}
+
 async function run() {
   const shop = await start();
   let browser;
@@ -24,6 +79,19 @@ async function run() {
       await page.locator('[data-cat="Dairy & Ghee"]').click();
       assert.match(await page.locator('#products tbody').innerText(),/No products/);
       await page.locator('[data-cat="all"]').click();
+      await page.locator('#products .qty-btn').last().click();
+      const billQty = page.getByRole('spinbutton', {name:'Bill quantity for QA Rice'});
+      await billQty.fill('9');
+      await billQty.press('Enter');
+      assert.ok(await page.locator('#place').isDisabled());
+      assert.match(await page.locator('#cart-items-list').innerText(), /Only 8 available/);
+      await billQty.fill('8');
+      await billQty.press('Enter');
+      await page.waitForFunction(() => !document.getElementById('place').disabled);
+      assert.ok(await page.locator('#place').isEnabled());
+      assert.equal(await page.locator('#qty-1').inputValue(),'8');
+      await page.getByRole('button', {name:'Remove QA Rice'}).click();
+      assert.equal(await page.locator('#qty-1').inputValue(),'0');
       await page.locator('#products .qty-btn').last().click();
       await page.locator('#clear-cart').click();
       assert.equal(await page.locator('#qty-1').inputValue(),'0');
@@ -61,6 +129,7 @@ async function run() {
       console.log(width+'px: catalog, empty cart, clear, coupon, checkout, invoice, history, cancellation, settlement and audit passed');
       await context.close();
     }
+    await verifyInterruptedCheckout(browser, shop);
   } finally { if(browser) await browser.close(); await shop.close(); }
 }
 run().catch(error=>{console.error(error);process.exitCode=1;});
