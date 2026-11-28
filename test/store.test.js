@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 function createStore(t) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shopledger-store-test-'));
+  const root = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'shopledger-store-test-'));
   t.after(() => fs.rmSync(root, { recursive: true }));
   const dataDir = path.join(root, 'data');
   const dbFile = path.join(dataDir, 'db.json');

@@ -162,7 +162,13 @@ async function run() {
       const browser = await browsers[name]();
       try {
         for (const width of widths) {
-          const scrollable = await verifyViewport(browser, shop.url, width, id);
+          const scrollable = await verifyViewport(browser, shop.url, width, id).catch(error => {
+            if (process.env.GITHUB_ACTIONS === 'true') {
+              const message = error.message.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+              console.error('::error::' + name + ' ' + width + 'px: ' + message);
+            }
+            throw error;
+          });
           console.log(`${name} ${width}px: POS, history, Khata, reconciliation, inventory and invoice passed (${scrollable} keyboard-scrollable tables)`);
         }
       } finally {
