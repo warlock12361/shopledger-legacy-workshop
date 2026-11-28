@@ -43,6 +43,8 @@ node qa/browser.cjs
 
 The browser suite completes a discounted credit sale, checks its invoice, cancels it, and records a settlement in a disposable shop at 1440px and 390px widths. It also simulates a lost pricing response, a lost checkout response, and a competing sale.
 
+With the same Playwright setup, run `node qa/responsive.cjs` for the screen and navigation checks at 320–1440px. It uses locally installed Edge and Chrome by default. Set `SHOPLEDGER_BROWSERS` to a comma-separated list to include installed Playwright browsers such as `firefox` and `webkit`.
+
 The workshop app runs on the local machine with one Node.js process and a JSON database.
 
 ![ShopLedger architecture and order flow](docs/architecture.svg)

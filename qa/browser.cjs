@@ -96,7 +96,12 @@ async function run() {
       await page.locator('#clear-cart').click();
       assert.equal(await page.locator('#qty-1').inputValue(),'0');
       await page.locator('#products .qty-btn').last().click();
-      if(width===390) await page.locator('.bill-shortcut').click();
+      if(width===390) {
+        await page.locator('.bill-shortcut').click();
+        await page.getByRole('link', {name:'Back to products'}).click();
+        assert.equal(await page.evaluate(() => document.activeElement.id), 'product-register');
+        await page.locator('.bill-shortcut').click();
+      }
       await page.locator('[data-code="SAVE10"]').click();
       await page.waitForFunction(()=>document.querySelector('#preview-total').textContent.includes('472.50'));
       await page.locator('#customer-select').selectOption('1');

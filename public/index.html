@@ -30,8 +30,8 @@
 
   <main class="container">
     <!-- Navigation Tabs -->
-    <nav class="tabs-bar" id="tabs">
-      <a href="#new" id="tab-new" class="tab-link active">
+    <nav class="tabs-bar" id="tabs" aria-label="ShopLedger workspaces">
+      <a href="#new" id="tab-new" class="tab-link active" aria-current="page">
         New order
       </a>
       <a href="#orders" id="tab-orders" class="tab-link">
@@ -49,7 +49,7 @@
     <section id="view-new" class="tab-view">
       <div class="pos-layout">
         <!-- Left: Product Catalog -->
-        <div class="panel">
+        <div class="panel" id="product-register" tabindex="-1">
           <div class="panel-header">
             <div>
               <h2 class="panel-title">Product register</h2>
@@ -71,18 +71,19 @@
             <button type="button" class="cat-pill" data-cat="Beverages & Packaged">Beverages &amp; Packaged</button>
           </div>
 
-          <div class="table-wrap">
-            <table id="products" class="data-table">
-              <thead>
-                <tr>
-                  <th>SKU / Product</th>
-                  <th>HSN &amp; GST</th>
-                  <th class="r">Rate</th>
-                  <th class="r">Sellable Stock</th>
-                  <th class="c" style="width:120px">Order Qty</th>
+          <p class="table-scroll-hint" hidden>Scroll horizontally for more columns.</p>
+          <div class="table-wrap" role="region" aria-label="Product register table" data-table-scroll>
+            <table id="products" class="data-table responsive-table" role="table" aria-label="Product register">
+              <thead role="rowgroup">
+                <tr role="row">
+                <th scope="col" role="columnheader">Product</th>
+                <th scope="col" role="columnheader">HSN &amp; GST</th>
+                <th scope="col" role="columnheader">Price</th>
+                <th scope="col" role="columnheader">Sellable stock</th>
+                <th scope="col" role="columnheader">Quantity</th>
                 </tr>
               </thead>
-              <tbody></tbody>
+              <tbody role="rowgroup"></tbody>
             </table>
           </div>
         </div>
@@ -91,6 +92,7 @@
         <aside class="panel pos-drawer" id="current-bill" tabindex="-1">
           <div class="panel-header">
             <h2 class="panel-title">Current bill</h2>
+            <a class="bill-return" href="#product-register">Back to products</a>
             <button type="button" class="btn btn-ghost btn-sm" id="clear-cart">Clear</button>
           </div>
 
@@ -196,7 +198,7 @@
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Order history</h2>
-            <p class="panel-desc">Sorted newest first. Click "Invoice" to open the accountant's printable GST tax invoice.</p>
+            <p class="panel-desc">Newest orders first.</p>
           </div>
         </div>
 
@@ -228,27 +230,23 @@
           </div>
         </div>
 
-        <div id="orders-action-msg"></div>
+        <div id="orders-action-msg" role="status"></div>
 
-        <div class="table-wrap">
-          <table id="orders" class="data-table">
-            <thead>
-              <tr>
-                <th>Order #</th>
-                <th>Date</th>
-                <th>Customer</th>
-                <th>Items</th>
-                <th>Mode</th>
-                <th>Coupon</th>
-                <th class="r">Subtotal</th>
-                <th class="r">Discount</th>
-                <th class="r">GST</th>
-                <th class="r">Ledger Total</th>
-                <th>Status</th>
-                <th class="r">Actions</th>
+        <p class="table-scroll-hint" hidden>Scroll horizontally for more columns.</p>
+        <div class="table-wrap" role="region" aria-label="Order history table" data-table-scroll>
+          <table id="orders" class="data-table responsive-table" role="table" aria-label="Order history">
+            <thead role="rowgroup">
+              <tr role="row">
+              <th scope="col" role="columnheader">Order</th>
+              <th scope="col" role="columnheader">Customer</th>
+              <th scope="col" role="columnheader">Payment</th>
+              <th scope="col" role="columnheader">Total</th>
+              <th scope="col" role="columnheader">Status</th>
+              <th scope="col" role="columnheader">Details</th>
+              <th scope="col" role="columnheader">Actions</th>
               </tr>
             </thead>
-            <tbody></tbody>
+            <tbody role="rowgroup"></tbody>
           </table>
         </div>
       </div>
@@ -272,23 +270,21 @@
             </div>
           </div>
 
-          <div id="khata-msg"></div>
 
-          <div class="table-wrap">
-            <table id="customers-table" class="data-table">
-              <thead>
-                <tr>
-                  <th>Account</th>
-                  <th>Type / GSTIN</th>
-                  <th class="r">Credit Limit</th>
-                  <th class="r">Opening Bal</th>
-                  <th class="r">Total Billed</th>
-                  <th class="r">Total Settled</th>
-                  <th class="r">Balance Due</th>
-                  <th class="r">Action</th>
+
+          <p class="table-scroll-hint" hidden>Scroll horizontally for more columns.</p>
+          <div class="table-wrap" role="region" aria-label="Customer accounts table" data-table-scroll>
+            <table id="customers-table" class="data-table responsive-table" role="table" aria-label="Customer accounts">
+              <thead role="rowgroup">
+                <tr role="row">
+                <th scope="col" role="columnheader">Account</th>
+                <th scope="col" role="columnheader">Credit limit</th>
+                <th scope="col" role="columnheader">Balance due</th>
+                <th scope="col" role="columnheader">Ledger details</th>
+                <th scope="col" role="columnheader">Action</th>
                 </tr>
               </thead>
-              <tbody></tbody>
+              <tbody role="rowgroup"></tbody>
             </table>
           </div>
         </div>
@@ -296,7 +292,7 @@
         <aside class="panel">
           <div class="panel-header">
             <div>
-              <h2 class="panel-title">Record a payment</h2>
+              <h2 class="panel-title" id="payment-heading">Record a payment</h2>
               <p class="panel-desc">Log a customer payment received via Cash, UPI, or NEFT</p>
             </div>
           </div>
@@ -328,6 +324,8 @@
               Record Payment Settlement
             </button>
 
+            <div id="khata-msg" role="status"></div>
+
             <hr class="divider">
 
             <h3 class="sub-heading">Recent Settlement Receipts</h3>
@@ -339,42 +337,30 @@
 
     <!-- TAB 4: INVENTORY & GST AUDIT -->
     <section id="view-audit" class="tab-view" style="display:none">
-      <div class="workspace-summary">
-        <div class="kpi-card">
-        <div class="kpi-label">Inventory</div>
-        <div class="kpi-value" id="kpi-stock">0 SKUs</div>
-        <div class="kpi-foot" id="kpi-stock-sub">0 out of stock &middot; 0 low stock</div>
-      </div>
-      </div>
-      <div class="panel" style="margin-bottom: 20px;">
+      <div class="panel recon-panel">
         <div class="panel-header">
           <div>
             <h2 class="panel-title">Invoice reconciliation</h2>
-            <p class="panel-desc">Compares stored Order Ledger totals (<code>lib/pricing.js</code>) against the Accountant Tax Invoice renderer (<code>lib/invoice.js</code>).</p>
+            <p class="panel-desc">Compare each recorded sale with its printable GST invoice.</p>
           </div>
-          <div id="recon-summary-pill" class="status-pill cancelled">Checking...</div>
+          <div id="recon-summary-pill" class="status-pill cancelled" role="status">Checking...</div>
         </div>
 
-        <div class="table-wrap">
-          <table id="recon-table" class="data-table">
-            <thead>
-              <tr>
-                <th>Order #</th>
-                <th>Date</th>
-                <th>Customer</th>
-                <th>Promo</th>
-                <th class="r">Subtotal</th>
-                <th class="r">Ledger Disc</th>
-                <th class="r">Ledger GST</th>
-                <th class="r">Ledger Total</th>
-                <th class="r">Invoice Disc</th>
-                <th class="r">Invoice GST</th>
-                <th class="r">Invoice Total</th>
-                <th class="r">Variance (Δ)</th>
-                <th>Audit Status</th>
+        <p class="table-scroll-hint" hidden>Scroll horizontally for more columns.</p>
+        <div class="table-wrap" role="region" aria-label="Invoice reconciliation table" data-table-scroll>
+          <table id="recon-table" class="data-table responsive-table" role="table" aria-label="Invoice reconciliation">
+            <thead role="rowgroup">
+              <tr role="row">
+              <th scope="col" role="columnheader">Order</th>
+              <th scope="col" role="columnheader">Customer</th>
+              <th scope="col" role="columnheader">Ledger total</th>
+              <th scope="col" role="columnheader">Invoice total</th>
+              <th scope="col" role="columnheader">Difference</th>
+              <th scope="col" role="columnheader">Result</th>
+              <th scope="col" role="columnheader">Details</th>
               </tr>
             </thead>
-            <tbody></tbody>
+            <tbody role="rowgroup"></tbody>
           </table>
         </div>
       </div>
@@ -385,25 +371,25 @@
             <h2 class="panel-title">Stock and reservations</h2>
             <p class="panel-desc">Physical stock on shelves versus units held in wholesale reservations and net sellable units.</p>
           </div>
+          <div class="inventory-summary">
+            <strong id="kpi-stock">0 SKUs</strong>
+            <div class="kpi-foot" id="kpi-stock-sub">0 out of stock &middot; 0 low stock</div>
+          </div>
         </div>
 
-        <div class="table-wrap">
-          <table id="inventory-audit-table" class="data-table">
-            <thead>
-              <tr>
-                <th>SKU</th>
-                <th>Product Name</th>
-                <th>Category</th>
-                <th>HSN</th>
-                <th class="r">GST Slab</th>
-                <th class="r">Unit Price</th>
-                <th class="r">Physical Stock</th>
-                <th class="r">Reserved Hold</th>
-                <th class="r">Net Sellable</th>
-                <th>Stock Health</th>
+        <p class="table-scroll-hint" hidden>Scroll horizontally for more columns.</p>
+        <div class="table-wrap" role="region" aria-label="Stock and reservations table" data-table-scroll>
+          <table id="inventory-audit-table" class="data-table responsive-table" role="table" aria-label="Stock and reservations">
+            <thead role="rowgroup">
+              <tr role="row">
+              <th scope="col" role="columnheader">Product</th>
+              <th scope="col" role="columnheader">Physical</th>
+              <th scope="col" role="columnheader">Reserved</th>
+              <th scope="col" role="columnheader">Sellable</th>
+              <th scope="col" role="columnheader">Stock status</th>
               </tr>
             </thead>
-            <tbody></tbody>
+            <tbody role="rowgroup"></tbody>
           </table>
         </div>
       </div>
