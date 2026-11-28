@@ -547,9 +547,12 @@ function renderInventoryAuditTable() {
   document.querySelector('#inventory-audit-table tbody').innerHTML = html;
 }
 
+var reconciliationVersion = 0;
+
 function loadGstReconciliation() {
+  var version = ++reconciliationVersion;
   get('/api/reports/gst-reconciliation', function (data) {
-    if (!data || !data.rows) return;
+    if (version !== reconciliationVersion || !data || !data.rows) return;
     var pill = document.getElementById('recon-summary-pill');
     if (data.mismatchCount > 0) {
       pill.className = 'status-pill cancelled';
@@ -813,4 +816,3 @@ if (typeof ResizeObserver === 'function') {
 loadProducts();
 loadCustomersDropdown();
 loadDashboardSummary();
-loadGstReconciliation();
